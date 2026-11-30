@@ -12,6 +12,11 @@ const DRY = process.env.DRY === "1";
 const SB = "https://dqljtdznecqzninwvtsj.supabase.co/rest/v1/produtos";
 const SBM = "https://dqljtdznecqzninwvtsj.supabase.co/rest/v1/modelo_banhos";
 const FOLDERS = [
+  // ANDREA - MULHERES REAIS (fotos) (30/11/2026): fotos na modelo da coleção 10.
+  // Fica PRIMEIRO de propósito: o robô fica com a primeira foto que acha de
+  // cada código, e a foto nova da coleção tem que ganhar da antiga. NÃO entra
+  // em FOTOGRAFO: é ensaio, não foto paga por unidade.
+  "1clgdLt2TeTJ2w5v1SPrBIATVQwapv0S_",
   "11ibI_41F9-S6d4gjVIN_bXGsOtLou7AV",
   "1mOffDv1VkstcmSm1VAMbntevLKQ6lFnL",
   "1DIHkbdJG8ouPWrBHimCxPhNddDvXrjBm",  // PERSONALIZADOS - 2026 (04/09/2026)
@@ -85,6 +90,10 @@ async function sbSet(codigo, foto) {
   const modelo = new Map();    // codigo -> fileId (foto na modelo)
   const dono = new Map();      // fileId -> códigos que o NOME do arquivo reivindica
   const modelos = new Set();   // códigos que estão na pasta dos personalizados
+  // "11252-11468 modelo" (30/11/2026): uma foto da modelo usando várias
+  // semijoias. Vale pra cada código, mas só onde ele NÃO tem foto na modelo
+  // própria ("11252 modelo"), que é sempre melhor: mostra só aquela peça.
+  const modeloJunto = new Map();
   const paraPagar = [];        // quem fotografou o quê (R$ 1,00 por foto)
   for (const f of FOLDERS) {
     const files = await listFolder(f); // já vem do mais recente p/ o mais antigo
@@ -103,6 +112,17 @@ async function sbSet(codigo, foto) {
           if (f === PASTA_PERSONALIZADOS) modelos.add(Number(c));
         }
       } else {
+        const mj = base.match(/^(\d+(?:-\d+)+)\s+[a-zA-Z]/); // "5010-5011 modelo"
+        if (mj) {
+          for (const n of mj[1].split("-")) {
+            const c = String(Number(n));
+            if (!modeloJunto.has(c)) modeloJunto.set(c, file.id);
+            if (!dono.has(file.id)) dono.set(file.id, new Set());
+            dono.get(file.id).add(c);
+            if (f === PASTA_PERSONALIZADOS) modelos.add(Number(c));
+          }
+          continue;
+        }
         const mm = base.match(/^(\d+)\s+[a-zA-Z]/); // "5010 modelo" -> 2ª foto do 5010
         if (mm) {
           const c = String(Number(mm[1]));
@@ -116,6 +136,7 @@ async function sbSet(codigo, foto) {
     }
   }
 
+  for (const [c, id] of modeloJunto) if (!modelo.has(c)) modelo.set(c, id);
   const desejado = new Map();
   const todos = new Set([...principal.keys(), ...modelo.keys()]);
   for (const c of todos) {
