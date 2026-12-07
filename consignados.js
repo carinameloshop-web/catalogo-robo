@@ -1,1 +1,1 @@
-https://github.com/carinameloshop-web/catalogo-robo/edit/main/consignados.js
+Get-Content -Raw -Encoding UTF8 "C:\Users\carin\PASTA CLAUDE PRIMEIRA\robo-novo\consignados.js" | Set-Clipboard
