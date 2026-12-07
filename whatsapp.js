@@ -45,6 +45,7 @@ const EQUIPE = new Set([
   "554491584157",   // Iza
   "554491728014",   // escritório, Cássia
   "554491445048",   // corporativo, ex-Andressa
+  "554398320102",   // 2º número da Carina (está em vários grupos; não é afiliada)
 ]);
 
 const cab = { apikey: SVC, Authorization: "Bearer " + SVC, "Content-Type": "application/json" };
@@ -158,6 +159,11 @@ const ANTES_ONB = { maleta_chegou: ["maleta_postada", "contrato_assinado", "cont
   }
 
   let ligadasTel = 0, ligadasNome = 0, zapNovo = 0, semGrupo = 0;
+  // Telefones de TODAS as afiliadas (ativas ou não): quem já é afiliada no grupo
+  // de outra é a indicadora dela, nunca o número da dona (05/12/2026, casos
+  // Vanessa Alves e Saryane: o robô só preenchia quando sobrava 1 número fora da
+  // equipe, e a indicadora no grupo fazia sobrar 2).
+  const telsAfiliadas = new Set((await ler("/afiliadas?select=whatsapp")).map((x) => tel(x.whatsapp)).filter(Boolean));
   for (const a of afs) {
     const t = tel(a.whatsapp);
     let cands = t ? [...info.entries()].filter(([, g]) => g.participantes.some((p) => p.tel === t)) : [];
@@ -194,11 +200,28 @@ const ANTES_ONB = { maleta_chegou: ["maleta_postada", "contrato_assinado", "cont
     const mudou = {};
     if (a.grupo_whatsapp !== jid) mudou.grupo_whatsapp = jid;
     if (!a.whatsapp && peloNome) {
-      const fora = g.participantes.filter((p) => p.tel && !EQUIPE_T.has(p.tel));
-      if (fora.length === 1) { mudou.whatsapp = fora[0].bruto; zapNovo++; }
+      const fora = g.participantes.filter((p) => p.tel && !EQUIPE_T.has(p.tel) && !telsAfiliadas.has(p.tel));
+      if (fora.length === 1) { mudou.whatsapp = fora[0].bruto; a.whatsapp = fora[0].bruto; telsAfiliadas.add(fora[0].tel); zapNovo++; }
     }
     if (Object.keys(mudou).length) await gravar("PATCH", "/afiliadas?id=eq." + a.id, mudou);
   }
+  // ---- 1a. liga a ficha do Onboarding ao cadastro pelo telefone (05/12/2026,
+  // caso Saryane: o robô das maletas cria a afiliada sem telefone, e a ficha dela
+  // no Onboarding ficava solta). Só ficha sem afiliada ligada, fora Cliente,
+  // Descartada, Reprovada e lead (só Aprovada e Em análise), e só quando o telefone bate com UMA afiliada.
+  let fichasLigadas = 0;
+  try {
+    const soltas = await ler("/onboarding?afiliada_id=is.null&situacao=in.(Aprovada,%22Em%20an%C3%A1lise%22)&select=id,whatsapp");
+    for (const o of soltas) {
+      const t = tel(o.whatsapp);
+      if (!t) continue;
+      const donas = afs.filter((a) => tel(a.whatsapp) === t);
+      if (donas.length !== 1) continue;
+      await gravar("PATCH", "/onboarding?id=eq." + o.id + "&afiliada_id=is.null", { afiliada_id: donas[0].id });
+      fichasLigadas++;
+    }
+  } catch (e) { console.log("Fichas do onboarding: " + e.message.slice(0, 80)); }
+  console.log("Fichas do onboarding ligadas ao cadastro: " + fichasLigadas);
   console.log("Grupos de pedido: " + grupos.length + " | ligadas pelo telefone: " + ligadasTel
     + " | pelo nome: " + ligadasNome + " | WhatsApp descoberto: " + zapNovo + " | sem grupo: " + semGrupo);
 
